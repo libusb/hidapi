@@ -363,6 +363,12 @@ jobs:
     - name: Build and check all no-CRT compilers
       shell: pwsh
       run: |
+        function Test-NoCrtDependencies {
+          param([string]$Path)
+          $deps = dumpbin /nologo /dependents $Path | Out-String
+          return $deps -notmatch '(?i)(vcruntime|ucrtbase|msvcrt|api-ms-win-crt|libgcc|libwinpthread|cygwin1)'
+        }
+
         $ok = $true
         foreach ($compiler in @('cl', 'clang-cl', 'gcc')) {
           Write-Host "`n===== $compiler ====="
@@ -418,8 +424,7 @@ jobs:
               $ok = $false
             }
 
-            $deps = dumpbin /nologo /dependents $probePath | Out-String
-            if ($deps -match '(?i)(vcruntime|ucrtbase|msvcrt|api-ms-win-crt|libgcc|libwinpthread)') {
+            if (-not (Test-NoCrtDependencies $probePath)) {
               Write-Host "::error title=$compiler/$probeName::CRT dependency found in the no-CRT probe"
               $ok = $false
             }
@@ -448,8 +453,7 @@ jobs:
             continue
           }
 
-          $deps = dumpbin /nologo /dependents $dll.FullName | Out-String
-          if ($deps -match '(?i)(vcruntime|ucrtbase|msvcrt|api-ms-win-crt|libgcc|libwinpthread)') {
+          if (-not (Test-NoCrtDependencies $dll.FullName)) {
             Write-Host "::error title=$compiler::CRT dependency found in the no-CRT shared DLL"
             $ok = $false
           }
@@ -494,8 +498,7 @@ jobs:
             $ok = $false
           }
 
-          $deps = dumpbin /nologo /dependents $sharedProbePath | Out-String
-          if ($deps -match '(?i)(vcruntime|ucrtbase|msvcrt|api-ms-win-crt|libgcc|libwinpthread)') {
+          if (-not (Test-NoCrtDependencies $sharedProbePath)) {
             Write-Host "::error title=$compiler/no_crt_shared_init_probe::CRT dependency found in the shared no-CRT probe"
             $ok = $false
           }
