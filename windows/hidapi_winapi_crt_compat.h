@@ -96,14 +96,16 @@ static inline void hid_internal_free(void *ptr)
 		HeapFree(GetProcessHeap(), 0, ptr);
 }
 
-#if (defined(_M_IX86) || defined(_M_X64)) && defined(_MSC_VER)
+#if (defined(_MSC_VER) && (defined(_M_IX86) || defined(_M_X64))) || \
+    ((defined(__MINGW32__) || defined(__CYGWIN__)) && \
+     (defined(__i386__) || defined(__x86_64__)))
 #include <intrin.h>
-#define HIDAPI_WINAPI_HAVE_MSVC_MEM_INTRIN
+#define HIDAPI_WINAPI_HAVE_X86_MEM_INTRIN
 #endif
 
 static inline void *hid_internal_memcpy(void *dest, const void *src, size_t bytes)
 {
-#ifdef HIDAPI_WINAPI_HAVE_MSVC_MEM_INTRIN
+#ifdef HIDAPI_WINAPI_HAVE_X86_MEM_INTRIN
 	__movsb((unsigned char *)dest, (const unsigned char *)src, bytes);
 #else
 	volatile unsigned char *d = (volatile unsigned char *)dest;
@@ -117,7 +119,7 @@ static inline void *hid_internal_memcpy(void *dest, const void *src, size_t byte
 static inline void *hid_internal_memset(void *dest, int value, size_t bytes)
 {
 /* clang-cl lowers __stosb to external memset, which no-CRT builds cannot use. */
-#if defined(HIDAPI_WINAPI_HAVE_MSVC_MEM_INTRIN) && !defined(__clang__)
+#if defined(HIDAPI_WINAPI_HAVE_X86_MEM_INTRIN) && !defined(__clang__)
 	__stosb((unsigned char *)dest, (unsigned char)value, bytes);
 #else
 	volatile unsigned char *d = (volatile unsigned char *)dest;
@@ -127,7 +129,7 @@ static inline void *hid_internal_memset(void *dest, int value, size_t bytes)
 	return dest;
 }
 
-#undef HIDAPI_WINAPI_HAVE_MSVC_MEM_INTRIN
+#undef HIDAPI_WINAPI_HAVE_X86_MEM_INTRIN
 
 static inline int hid_internal_memcmp(const void *lhs, const void *rhs, size_t bytes)
 {
