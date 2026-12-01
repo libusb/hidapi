@@ -65,6 +65,7 @@ static inline void hid_internal_towupper(wchar_t *string)
 
 #else /* HIDAPI_NO_CRT */
 
+#include <limits.h>
 #include <stdint.h>
 #include <windows.h>
 #include <shlwapi.h>
@@ -183,7 +184,10 @@ static inline long hid_internal_wcstol_hex(const wchar_t *string, wchar_t **endp
 		else if (c >= L'A' && c <= L'F') digit = c - L'A' + 10;
 		else if (c >= L'a' && c <= L'f') digit = c - L'a' + 10;
 		else break;
-		value = (value << 4) | digit;
+		if (value > (LONG_MAX - digit) / 16)
+			value = LONG_MAX;
+		else
+			value = value * 16 + digit;
 	}
 	*endptr = (wchar_t *)p;
 	return value;
