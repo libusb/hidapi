@@ -517,6 +517,7 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 		}
 	}
 
+	int result = -1;
 
 	// ***********************************************************
 	// Add const main items for padding to main_item_list
@@ -528,9 +529,16 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	// ***********************************************************
 	{
 		int (*last_bit_position)[256] = (int (*)[256])HIDAPI_MALLOC(NUM_OF_HIDP_REPORT_TYPES * sizeof(*last_bit_position));
-		struct rd_main_item_node *(*last_report_item_lookup)[256] = (struct rd_main_item_node *(*)[256])HIDAPI_MALLOC(NUM_OF_HIDP_REPORT_TYPES * sizeof(*last_report_item_lookup));
+		if (last_bit_position == NULL) {
+			goto cleanup;
+		}
+		struct rd_main_item_node *(*last_report_item_lookup)[256] = (struct rd_main_item_node *(*)[256])HIDAPI_CALLOC(NUM_OF_HIDP_REPORT_TYPES, sizeof(*last_report_item_lookup));
+		if (last_report_item_lookup == NULL) {
+			HIDAPI_FREE(last_bit_position);
+			goto cleanup;
+		}
 		HIDAPI_MEMSET(last_bit_position, -1, NUM_OF_HIDP_REPORT_TYPES * sizeof(*last_bit_position));
-		HIDAPI_MEMSET(last_report_item_lookup, 0, NUM_OF_HIDP_REPORT_TYPES * sizeof(*last_report_item_lookup)); /* fill with NULL pointers */
+		/* last_report_item_lookup is already filled with NULL pointers via HIDAPI_CALLOC call */
 
 		BOOLEAN devicehasReportIDs = FALSE;
 		struct rd_main_item_node *list = main_item_list; // List root;
@@ -606,6 +614,7 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	// ***********************************
 	// Encode the report descriptor output
 	// ***********************************
+	{
 	UCHAR last_report_id = 0;
 	USAGE last_usage_page = 0;
 	LONG last_physical_min = 0;// If both, Physical Minimum and Physical Maximum are 0, the logical limits should be taken as physical limits according USB HID spec 1.11 chapter 6.2.2.7
@@ -1003,6 +1012,10 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 		main_item_list = main_item_list->next;
 		HIDAPI_FREE(main_item_list_prev);
 	}
+	}
+
+	result = (int) rpt_desc.byte_idx;
+cleanup:
 
 	// Free multidimensionable array: coll_bit_range[COLLECTION_INDEX][REPORT_ID][INPUT/OUTPUT/FEATURE]
 	// Free multidimensionable array: coll_child_order[COLLECTION_INDEX][DIRECT_CHILD_INDEX]
@@ -1025,5 +1038,5 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	HIDAPI_FREE(coll_levels);
 	HIDAPI_FREE(coll_number_of_direct_childs);
 
-	return (int) rpt_desc.byte_idx;
+	return result;
 }
