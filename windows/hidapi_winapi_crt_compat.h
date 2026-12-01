@@ -118,7 +118,8 @@ static inline void *hid_internal_memcpy(void *dest, const void *src, size_t byte
 
 static inline void *hid_internal_memset(void *dest, int value, size_t bytes)
 {
-/* clang-cl lowers __stosb to external memset, which no-CRT builds cannot use. */
+/* clang-cl lowers __stosb to external memset, which no-CRT builds cannot use.
+ * See also: https://github.com/llvm/llvm-project/issues/33522 */
 #if defined(HIDAPI_WINAPI_HAVE_X86_MEM_INTRIN) && !defined(__clang__)
 	__stosb((unsigned char *)dest, (unsigned char)value, bytes);
 #else
