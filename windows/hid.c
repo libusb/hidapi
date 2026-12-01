@@ -289,10 +289,17 @@ static void register_winapi_error_to_buffer(wchar_t **error_buffer, const WCHAR 
 	if (!msg)
 		return;
 
-	int printf_written = hid_internal_format_winapi_error(msg, msg_len + 1, (int)op_len, op, error_code, (int)system_err_len, system_err_buf);
+	/* system_err_buf is not initialized when the system message lookup fails */
+	DWORD_PTR args[] = { (DWORD_PTR)op, error_code, (DWORD_PTR)(system_err_len ? system_err_buf : L"") };
+	DWORD written = FormatMessageW(
+		FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
+		L"%1: (0x%2!08X!) %3",
+		0, 0,
+		msg, msg_len + 1,
+		(va_list *)args);
 	msg[msg_len] = L'\0';
 
-	if (printf_written < 0)
+	if (!written)
 	{
 		/* Highly unlikely */
 		msg[0] = L'\0';

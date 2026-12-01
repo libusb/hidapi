@@ -22,7 +22,6 @@
 
 #ifndef HIDAPI_NO_CRT
 
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
@@ -30,24 +29,13 @@
 #include <wctype.h>
 #endif
 
-/* MSVC secure CRT (VS2005+) provides swprintf_s/wcsncpy_s.
-   Older MSVC and GCC/MinGW/Cygwin use the classic variants. */
+/* MSVC secure CRT (VS2005+) provides wcsncpy_s.
+   Older MSVC and GCC/MinGW/Cygwin use the classic variant. */
 #if defined(_MSC_VER) && (_MSC_VER >= 1400)
-#define HIDAPI_SWPRINTF swprintf_s
 #define HIDAPI_WCSNCPY(dest, dest_count, src) wcsncpy_s((dest), (dest_count), (src), _TRUNCATE)
 #else
-#define HIDAPI_SWPRINTF swprintf
 #define HIDAPI_WCSNCPY(dest, dest_count, src) wcsncpy((dest), (src), (dest_count))
 #endif
-
-static inline int hid_internal_format_winapi_error(WCHAR *dest, DWORD capacity,
-	int op_len, const WCHAR *op, DWORD error_code, int system_err_len,
-	const WCHAR *detail)
-{
-	return HIDAPI_SWPRINTF(dest, (size_t)capacity, L"%.*ls: (0x%08X) %.*ls",
-		op_len, op, error_code, system_err_len, detail);
-}
-#undef HIDAPI_SWPRINTF
 
 static inline void hid_internal_towupper(wchar_t *string)
 {
@@ -78,61 +66,6 @@ static inline void hid_internal_towupper(wchar_t *string)
 #include <stdint.h>
 #include <windows.h>
 #include <shlwapi.h>
-
-static inline int hid_internal_format_winapi_error(WCHAR *dest, DWORD capacity,
-	int op_len, const WCHAR *op, DWORD error_code, int system_err_len,
-	const WCHAR *detail)
-{
-	/*
-	 * Match the CRT formatting used by the normal build:
-	 *   L"%.*ls: (0x%08X) %.*ls"
-	 */
-	static const WCHAR hex[] = L"0123456789ABCDEF";
-	DWORD pos = 0;
-	int i;
-	size_t total;
-
-	if (!dest || capacity == 0)
-		return -1;
-	if (op_len < 0)
-		op_len = 0;
-	if (system_err_len < 0)
-		system_err_len = 0;
-	if (!op)
-		op = L"";
-	if (!detail)
-		detail = L"";
-	if (system_err_len == 0)
-		detail = L"";
-
-	static const WCHAR prefix[] = L": (0x";
-	static const WCHAR suffix[] = L") ";
-	total = (size_t)op_len
-		+ (sizeof(prefix) / sizeof(prefix[0]) - 1)
-		+ 8
-		+ (sizeof(suffix) / sizeof(suffix[0]) - 1)
-		+ (size_t)system_err_len;
-	if (total >= capacity)
-		return -1;
-
-	/* first %.*ls: operation name */
-	for (i = 0; i < op_len; ++i)
-		dest[pos++] = op[i];
-	/* literal ": (0x" */
-	for (i = 0; prefix[i] != L'\0'; ++i)
-		dest[pos++] = prefix[i];
-	/* %08X: error code */
-	for (i = 7; i >= 0; --i)
-		dest[pos++] = hex[(error_code >> (i * 4)) & 0xF];
-	/* literal ") " */
-	for (i = 0; suffix[i] != L'\0'; ++i)
-		dest[pos++] = suffix[i];
-	/* second %.*ls: system error detail */
-	for (i = 0; i < system_err_len; ++i)
-		dest[pos++] = detail[i];
-	dest[pos] = L'\0';
-	return (int)pos;
-}
 
 static inline void hid_internal_towupper(wchar_t *string)
 {
