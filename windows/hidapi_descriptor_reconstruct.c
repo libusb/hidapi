@@ -1016,6 +1016,12 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 
 	result = (int) rpt_desc.byte_idx;
 cleanup:
+	// If an allocation failure occurred, free the memory of the main_item_list
+	while (main_item_list != NULL) {
+		struct rd_main_item_node *next = main_item_list->next;
+		HIDAPI_FREE(main_item_list);
+		main_item_list = next;
+	}
 
 	// Free multidimensionable array: coll_bit_range[COLLECTION_INDEX][REPORT_ID][INPUT/OUTPUT/FEATURE]
 	// Free multidimensionable array: coll_child_order[COLLECTION_INDEX][DIRECT_CHILD_INDEX]
