@@ -75,7 +75,6 @@ static inline void hid_internal_towupper(wchar_t *string)
 #else /* HIDAPI_NO_CRT */
 
 #include <limits.h>
-#include <stdarg.h>
 #include <stdint.h>
 #include <windows.h>
 #include <shlwapi.h>
@@ -84,13 +83,55 @@ static inline int hid_internal_format_winapi_error(WCHAR *dest, DWORD capacity,
 	int op_len, const WCHAR *op, DWORD error_code, int system_err_len,
 	const WCHAR *detail)
 {
-	DWORD_PTR args[] = { (DWORD_PTR)op, (DWORD_PTR)error_code, (DWORD_PTR)detail };
-	DWORD written;
-	(void)op_len;
-	(void)system_err_len;
-	written = FormatMessageW(FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
-		L"%1: (0x%2!08X!) %3", 0, 0, dest, capacity, (va_list *)args);
-	return written ? (int)written : -1;
+	/*
+	 * Match the CRT formatting used by the normal build:
+	 *   L"%.*ls: (0x%08X) %.*ls"
+	 */
+	static const WCHAR hex[] = L"0123456789ABCDEF";
+	DWORD pos = 0;
+	int i;
+	size_t total;
+
+	if (!dest || capacity == 0)
+		return -1;
+	if (op_len < 0)
+		op_len = 0;
+	if (system_err_len < 0)
+		system_err_len = 0;
+	if (!op)
+		op = L"";
+	if (!detail)
+		detail = L"";
+	if (system_err_len == 0)
+		detail = L"";
+
+	static const WCHAR prefix[] = L": (0x";
+	static const WCHAR suffix[] = L") ";
+	total = (size_t)op_len
+		+ (sizeof(prefix) / sizeof(prefix[0]) - 1)
+		+ 8
+		+ (sizeof(suffix) / sizeof(suffix[0]) - 1)
+		+ (size_t)system_err_len;
+	if (total >= capacity)
+		return -1;
+
+	/* first %.*ls: operation name */
+	for (i = 0; i < op_len; ++i)
+		dest[pos++] = op[i];
+	/* literal ": (0x" */
+	for (i = 0; prefix[i] != L'\0'; ++i)
+		dest[pos++] = prefix[i];
+	/* %08X: error code */
+	for (i = 7; i >= 0; --i)
+		dest[pos++] = hex[(error_code >> (i * 4)) & 0xF];
+	/* literal ") " */
+	for (i = 0; suffix[i] != L'\0'; ++i)
+		dest[pos++] = suffix[i];
+	/* second %.*ls: system error detail */
+	for (i = 0; i < system_err_len; ++i)
+		dest[pos++] = detail[i];
+	dest[pos] = L'\0';
+	return (int)pos;
 }
 
 static inline void hid_internal_towupper(wchar_t *string)
