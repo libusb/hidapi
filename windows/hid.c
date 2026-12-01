@@ -289,7 +289,7 @@ static void register_winapi_error_to_buffer(wchar_t **error_buffer, const WCHAR 
 	if (!msg)
 		return;
 
-	int printf_written = HIDAPI_SWPRINTF(msg, msg_len + 1, L"%.*ls: (0x%08X) %.*ls", (int)op_len, op, error_code, (int)system_err_len, system_err_buf);
+	int printf_written = hid_internal_format_winapi_error(msg, msg_len + 1, (int)op_len, op, error_code, (int)system_err_len, system_err_buf);
 	msg[msg_len] = L'\0';
 
 	if (printf_written < 0)

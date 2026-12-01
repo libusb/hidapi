@@ -40,6 +40,15 @@
 #define HIDAPI_WCSNCPY(dest, dest_count, src) wcsncpy((dest), (src), (dest_count))
 #endif
 
+static inline int hid_internal_format_winapi_error(WCHAR *dest, DWORD capacity,
+	int op_len, const WCHAR *op, DWORD error_code, int system_err_len,
+	const WCHAR *detail)
+{
+	return HIDAPI_SWPRINTF(dest, (size_t)capacity, L"%.*ls: (0x%08X) %.*ls",
+		op_len, op, error_code, system_err_len, detail);
+}
+#undef HIDAPI_SWPRINTF
+
 static inline void hid_internal_towupper(wchar_t *string)
 {
 	for (wchar_t *p = string; *p; ++p)
@@ -66,9 +75,23 @@ static inline void hid_internal_towupper(wchar_t *string)
 #else /* HIDAPI_NO_CRT */
 
 #include <limits.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <windows.h>
 #include <shlwapi.h>
+
+static inline int hid_internal_format_winapi_error(WCHAR *dest, DWORD capacity,
+	int op_len, const WCHAR *op, DWORD error_code, int system_err_len,
+	const WCHAR *detail)
+{
+	DWORD_PTR args[] = { (DWORD_PTR)op, (DWORD_PTR)error_code, (DWORD_PTR)detail };
+	DWORD written;
+	(void)op_len;
+	(void)system_err_len;
+	written = FormatMessageW(FORMAT_MESSAGE_FROM_STRING | FORMAT_MESSAGE_ARGUMENT_ARRAY,
+		L"%1: (0x%2!08X!) %3", 0, 0, dest, capacity, (va_list *)args);
+	return written ? (int)written : -1;
+}
 
 static inline void hid_internal_towupper(wchar_t *string)
 {
@@ -216,7 +239,6 @@ static inline void hid_internal_wcsncpy(wchar_t *dest, size_t capacity, const wc
 #define HIDAPI_WCSTOL_HEX(s, end) hid_internal_wcstol_hex((s), (end))
 #define HIDAPI_WCSDUP(s) hid_internal_wcsdup((s))
 #define HIDAPI_STRDUP(s) hid_internal_strdup((s))
-#define HIDAPI_SWPRINTF(dest, count, ...) wnsprintfW((dest), (int)(count), __VA_ARGS__)
 #define HIDAPI_WCSNCPY(dest, dest_count, src) hid_internal_wcsncpy((dest), (dest_count), (src))
 
 
