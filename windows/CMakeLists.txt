@@ -1,3 +1,5 @@
+cmake_minimum_required(VERSION 3.13...4.3)
+
 list(APPEND HIDAPI_PUBLIC_HEADERS "hidapi_winapi.h")
 
 set(SOURCES
@@ -38,8 +40,10 @@ target_compile_definitions(hidapi_winapi
 
 if(HIDAPI_NO_CRT)
     target_compile_definitions(hidapi_winapi PRIVATE HIDAPI_NO_CRT)
-    target_link_libraries(hidapi_winapi PRIVATE kernel32 shlwapi user32)
+    target_link_libraries(hidapi_winapi PRIVATE ${HIDAPI_WINAPI_SYSTEM_LIBS})
     if(MSVC)
+        include("${CMAKE_CURRENT_LIST_DIR}/no-crt-msvc.cmake")
+        hidapi_disable_msvc_runtime_checks(hidapi_winapi)
         # The library does not need __security_cookie from the CRT.
         target_compile_options(hidapi_winapi PRIVATE /GS-)
     endif()
@@ -47,10 +51,17 @@ if(HIDAPI_NO_CRT)
         if(MSVC)
             target_link_options(hidapi_winapi PRIVATE /NODEFAULTLIB /ENTRY:DllMain)
         elseif(MINGW OR CYGWIN)
+            include(CheckSymbolExists)
+            check_symbol_exists(__i386__ "" HIDAPI_TARGET_I386)
+            if(HIDAPI_TARGET_I386)
+                set(dll_entry "_DllMain@12")
+            else()
+                set(dll_entry DllMain)
+            endif()
             target_link_options(hidapi_winapi PRIVATE
                 -nostdlib
                 -nodefaultlibs
-                -Wl,--entry=DllMain
+                -Wl,--entry=${dll_entry}
             )
         endif()
     endif()
