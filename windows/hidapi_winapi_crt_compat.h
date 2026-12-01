@@ -193,6 +193,17 @@ static inline long hid_internal_wcstol_hex(const wchar_t *string, wchar_t **endp
 	return value;
 }
 
+static inline void hid_internal_wcsncpy(wchar_t *dest, size_t capacity, const wchar_t *src)
+{
+	if (capacity == 0)
+		return;
+	while (capacity > 1 && *src) {
+		*dest++ = *src++;
+		--capacity;
+	}
+	*dest = L'\0';
+}
+
 #define HIDAPI_MALLOC(n) hid_internal_malloc((n))
 #define HIDAPI_CALLOC(n, size) hid_internal_calloc((n), (size))
 #define HIDAPI_FREE(p) hid_internal_free((p))
@@ -206,7 +217,7 @@ static inline long hid_internal_wcstol_hex(const wchar_t *string, wchar_t **endp
 #define HIDAPI_WCSDUP(s) hid_internal_wcsdup((s))
 #define HIDAPI_STRDUP(s) hid_internal_strdup((s))
 #define HIDAPI_SWPRINTF(dest, count, ...) wnsprintfW((dest), (int)(count), __VA_ARGS__)
-#define HIDAPI_WCSNCPY(dest, dest_count, src) lstrcpynW((dest), (src), (int)(dest_count))
+#define HIDAPI_WCSNCPY(dest, dest_count, src) hid_internal_wcsncpy((dest), (dest_count), (src))
 
 
 #endif /* HIDAPI_NO_CRT */
