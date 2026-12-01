@@ -44,7 +44,5 @@ void __cdecl mainCRTStartup(void)
 	if (hid_internal_memcmp((const void *)dst, (const void *)src, sizeof(dst)) == 0)
 		ExitProcess(4);
 
-	if (hid_init() == 0)
-		hid_exit();
 	ExitProcess(0);
 }

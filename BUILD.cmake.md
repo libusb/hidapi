@@ -13,6 +13,8 @@ most of this document may not be of interest for you; just check variables names
 
 ## Installing CMake
 
+Windows builds require CMake 3.13 or later.
+
 CMake can be installed either using your system's package manager,
 or by downloading an installer/prebuilt version from the [official website](https://cmake.org/download/).
 

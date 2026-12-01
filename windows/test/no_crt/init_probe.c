@@ -23,7 +23,7 @@
 
 void __cdecl mainCRTStartup(void)
 {
-	if (hid_init() == 0)
-		hid_exit();
-	ExitProcess(0);
+	if (hid_init() != 0)
+		ExitProcess(1);
+	ExitProcess(hid_exit() == 0 ? 0 : 2);
 }

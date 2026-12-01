@@ -15,6 +15,10 @@ endif()
 set(HIDAPI_SHARED_LIBRARY "" CACHE FILEPATH "Optional no-CRT shared DLL")
 set(HIDAPI_SHARED_IMPLIB "" CACHE FILEPATH "Import library for HIDAPI_SHARED_LIBRARY")
 
+if(MSVC)
+    include("${CMAKE_CURRENT_LIST_DIR}/../../no-crt-msvc.cmake")
+endif()
+
 set(PROBE_INIT_SOURCE "${CMAKE_CURRENT_LIST_DIR}/init_probe.c")
 set(PROBE_MEM_SOURCE "${CMAKE_CURRENT_LIST_DIR}/mem_probe.c")
 set(PROBE_INCLUDES "${HIDAPI_SOURCE_DIR}/hidapi")
@@ -73,8 +77,19 @@ if(TARGET no_crt_shared_init_probe)
     list(APPEND NO_CRT_PROBE_TARGETS no_crt_shared_init_probe)
 endif()
 
+if(MINGW OR CYGWIN)
+    include(CheckSymbolExists)
+    check_symbol_exists(__i386__ "" HIDAPI_TARGET_I386)
+    if(HIDAPI_TARGET_I386)
+        set(probe_entry _mainCRTStartup)
+    else()
+        set(probe_entry mainCRTStartup)
+    endif()
+endif()
+
 foreach(probe IN LISTS NO_CRT_PROBE_TARGETS)
     if(MSVC)
+        hidapi_disable_msvc_runtime_checks(${probe})
         target_compile_options(${probe} PRIVATE /GS-)
         target_link_options(${probe} PRIVATE
             /NODEFAULTLIB
@@ -84,7 +99,7 @@ foreach(probe IN LISTS NO_CRT_PROBE_TARGETS)
     elseif(MINGW OR CYGWIN)
         target_link_options(${probe} PRIVATE
             -nostdlib
-            -Wl,--entry=mainCRTStartup
+            -Wl,--entry=${probe_entry}
             -Wl,--subsystem,console
         )
     else()
