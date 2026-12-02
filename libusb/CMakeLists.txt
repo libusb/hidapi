@@ -12,10 +12,11 @@ endif()
 target_link_libraries(hidapi_libusb PUBLIC hidapi_include)
 
 set(HIDAPI_LIBUSB_PC_REQUIRES_PRIVATE "")
-# libusb provided by a parent project has no pkg-config module to name here;
-# installing a static hidapi out of such a combined build is not an intended scenario.
 if(TARGET usb-1.0)
     target_link_libraries(hidapi_libusb PRIVATE usb-1.0)
+    # libusb provided by a parent project has no pkg-config module to name here;
+    # installing a static hidapi out of such a combined build is not an intended scenario.
+    # that's why no HIDAPI_LIBUSB_PC_REQUIRES_PRIVATE  is set here
 else()
     include(FindPkgConfig)
     pkg_check_modules(libusb REQUIRED IMPORTED_TARGET libusb-1.0>=1.0.9)
