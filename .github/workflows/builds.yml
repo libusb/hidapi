@@ -151,14 +151,14 @@ jobs:
     - name: Check static pkg-config packages
       run: |
         # The static libraries are built with AddressSanitizer, so link with it too.
-        export PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/install/static/lib/pkgconfig"
         for package in hidapi hidapi-hidraw hidapi-libusb; do
-          cc ${GNU_COMPILE_FLAGS} -fsanitize=address \
-            $(pkg-config --cflags "$package") \
-            hidapisrc/src/tests/pkg-config/test.c \
-            -o "build/$package-static-pkg-config-test" \
-            $(pkg-config --static --libs "$package")
-          ASAN_OPTIONS=detect_leaks=0 "./build/$package-static-pkg-config-test"
+          mkdir -p "build/pkg-config-test-static/$package"
+          (cd "build/pkg-config-test-static/$package" &&
+            HIDAPI_PC_MODULE="$package" PKG_CONFIG="pkg-config --static" \
+              CFLAGS="${GNU_COMPILE_FLAGS} -fsanitize=address" \
+              PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/install/static/lib/pkgconfig" \
+              "${GITHUB_WORKSPACE}/hidapisrc/src/tests/pkg-config/configure" &&
+            make V=1)
         done
     - name: Run virtual-device tests (uhid -> hidraw; raw-gadget self-skips)
       working-directory: build/shared
