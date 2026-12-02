@@ -5,7 +5,9 @@ AM_INIT_AUTOMAKE([foreign])
 
 AC_PROG_CC
 PKG_PROG_PKG_CONFIG
-PKG_CHECK_MODULES([HIDAPI], [hidapi])
+AC_ARG_VAR([HIDAPI_PC_MODULE], [pkg-config module to test (default: hidapi)])
+: "${HIDAPI_PC_MODULE:=hidapi}"
+PKG_CHECK_MODULES([HIDAPI], [$HIDAPI_PC_MODULE])
 
 AC_CONFIG_FILES([Makefile])
 AC_OUTPUT

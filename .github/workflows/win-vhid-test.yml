@@ -1,7 +1,7 @@
 name: Windows Virtual HID Device Test (manual)
 
 # Builds and self-signs a modified vhidmini2 UMDF2 driver, installs it on a
-# hosted runner, then runs the backend-agnostic device-I/O test against that
+# hosted runner, then runs device-I/O and read-interrupt tests against that
 # real virtual HID device (winapi backend). It installs a driver, so it is not
 # part of the per-push CI matrix; run it on demand from the Actions tab, or by
 # adding the 'ci-virtual-device' label to a pull request.
@@ -31,7 +31,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'ci-virtual-device')
     runs-on: windows-2022
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
     # Sets up the MSVC developer environment (cl/msbuild on PATH) by locating
     # the installed Visual Studio (no hard-coded path or edition).
@@ -46,7 +46,7 @@ jobs:
     # once; later runs restore it from the cache and install offline.
     - name: Cache the WDK installer layout
       id: wdk-cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: wdk-layout
         key: wdk-layout-26100.6584
@@ -92,7 +92,7 @@ jobs:
         Copy-Item $devcon $out\
         Get-ChildItem -Recurse $out | Select-Object FullName
 
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       with:
         name: vhidmini-driver
         path: src/tests/windows/driver/x64/Release/
@@ -102,9 +102,9 @@ jobs:
     needs: build-driver
     runs-on: windows-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
 
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@v8
       with:
         name: vhidmini-driver
         path: driver-pkg
@@ -141,11 +141,23 @@ jobs:
         cmake -B build -S . -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DHIDAPI_WITH_TESTS=ON
         cmake --build build --config Release
 
-    - name: Run device-I/O test against the virtual device
+    - name: Run device-I/O and read-interrupt tests against the virtual device
       shell: pwsh
       working-directory: build
       run: |
-        ctest -C Release -R DeviceIO_winapi --output-on-failure
+        ctest -C Release -R '^(DeviceIO|ReadInterrupt)_winapi$' --no-tests=error --output-on-failure --output-junit vdev-results.xml
+        if ($LASTEXITCODE -ne 0) { throw "Virtual-device tests failed." }
+        [xml]$results = Get-Content vdev-results.xml -Raw
+        $cases = @($results.SelectNodes('//testcase'))
+        if ($cases.Count -ne 2) { throw "Expected both Windows virtual-device suites." }
+        foreach ($name in @('DeviceIO_winapi', 'ReadInterrupt_winapi')) {
+          if ($name -notin $cases.name) { throw "Missing virtual-device suite: $name" }
+        }
+        foreach ($case in $cases) {
+          if ($null -ne $case.SelectSingleNode('skipped|failure|error')) {
+            throw "Virtual-device suite did not pass: $($case.name)"
+          }
+        }
 
     - name: Cleanup virtual device
       if: always()

@@ -1,16 +1,19 @@
 add_executable(hidapi_hidraw_loader_test
     hidapi_hidraw_loader_test.c
 )
+hidapi_configure_sanitizers(hidapi_hidraw_loader_test)
 target_link_libraries(hidapi_hidraw_loader_test PRIVATE hidapi_hidraw)
 target_link_libraries(hidapi_hidraw_loader_test PRIVATE ${CMAKE_DL_LIBS})
 
 add_library(hidapi_test_incomplete_udev SHARED
     incomplete_udev.c
 )
+hidapi_configure_sanitizers(hidapi_test_incomplete_udev)
 
 add_library(hidapi_test_dlopen_interposer SHARED
     dlopen_interposer.c
 )
+hidapi_configure_sanitizers(hidapi_test_dlopen_interposer)
 target_link_libraries(hidapi_test_dlopen_interposer PRIVATE ${CMAKE_DL_LIBS})
 
 add_dependencies(hidapi_hidraw_loader_test

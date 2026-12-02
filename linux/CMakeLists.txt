@@ -2,6 +2,7 @@ add_library(hidapi_hidraw
     ${HIDAPI_PUBLIC_HEADERS}
     hid.c
 )
+hidapi_configure_sanitizers(hidapi_hidraw)
 if(HIDAPI_BUILD_AS_CXX)
     set_source_files_properties(hid.c PROPERTIES LANGUAGE CXX)
 endif()
@@ -37,9 +38,19 @@ if(HIDAPI_INSTALL_TARGETS)
     )
 endif()
 
+set(HIDAPI_HIDRAW_PC_LIBS_PRIVATE "${CMAKE_THREAD_LIBS_INIT}")
+foreach(lib IN LISTS CMAKE_DL_LIBS)
+    if(IS_ABSOLUTE "${lib}" OR lib MATCHES "^-")
+        string(APPEND HIDAPI_HIDRAW_PC_LIBS_PRIVATE " ${lib}")
+    else()
+        string(APPEND HIDAPI_HIDRAW_PC_LIBS_PRIVATE " -l${lib}")
+    endif()
+endforeach()
+
 hidapi_configure_pc("${PROJECT_ROOT}/pc/hidapi-backend-specific.pc.in"
     OUTPUT_NAME "hidapi-hidraw"
     LIBRARY_NAME "hidapi-hidraw"
+    BACKEND_TARGET hidapi_hidraw
+    LIBS_PRIVATE "${HIDAPI_HIDRAW_PC_LIBS_PRIVATE}"
     DESCRIPTION "C Library for USB/Bluetooth HID device access from Linux, Mac OS X, FreeBSD, and Windows. This is the hidraw implementation."
-    PRIVATE_LIBS "${HIDAPI_HIDRAW_PRIVATE_LIBS}"
 )

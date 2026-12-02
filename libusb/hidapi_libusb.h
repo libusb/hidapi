@@ -51,7 +51,7 @@ extern "C" {
 
 		/** @brief Similar to @ref hid_error but gives a libusb error code.
 
-			Since version 0.15.0, @ref HID_API_VERSION >= HID_API_MAKE_VERSION(0, 15, 0)
+			Since version 0.16.0, @ref HID_API_VERSION >= HID_API_MAKE_VERSION(0, 16, 0)
 
 			If the error occurred is not immediately caused by a libusb function call,
 			the returned value is 1. @ref hid_error would still contain a valid and meaningful error message.
@@ -80,6 +80,8 @@ extern "C" {
 		 * When the timeout is set to 0, the function will not exit,
 		 * until the write operation is performed or an error occurred.
 		 *
+		 * @ingroup API
+		 * @param dev A device handle returned from hid_open().
 		 * @param timeout New timeout value in milliseconds.
 		 */
 		HID_API_EXPORT void HID_API_CALL hid_libusb_set_write_timeout(hid_device *dev, unsigned int timeout);
@@ -98,6 +100,8 @@ extern "C" {
 		 * When the timeout is set to 0, the function will not exit,
 		 * until the write operation is performed or an error occurred.
 		 *
+		 * @ingroup API
+		 * @param dev A device handle returned from hid_open().
 		 * @param timeout New timeout value in milliseconds.
 		 */
 		HID_API_EXPORT void HID_API_CALL hid_libusb_set_send_output_report_timeout(hid_device *dev, unsigned int timeout);
@@ -116,6 +120,8 @@ extern "C" {
 		 * When the timeout is set to 0, the function will not exit,
 		 * until the write operation is performed or an error occurred.
 		 *
+		 * @ingroup API
+		 * @param dev A device handle returned from hid_open().
 		 * @param timeout New timeout value in milliseconds.
 		 */
 		HID_API_EXPORT void HID_API_CALL hid_libusb_set_send_feature_report_timeout(hid_device *dev, unsigned int timeout);

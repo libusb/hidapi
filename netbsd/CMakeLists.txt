@@ -2,6 +2,7 @@ add_library(hidapi_netbsd
     ${HIDAPI_PUBLIC_HEADERS}
     hid.c
 )
+hidapi_configure_sanitizers(hidapi_netbsd)
 if(HIDAPI_BUILD_AS_CXX)
     set_source_files_properties(hid.c PROPERTIES LANGUAGE CXX)
 endif()
@@ -46,5 +47,7 @@ endif()
 hidapi_configure_pc("${PROJECT_ROOT}/pc/hidapi-backend-specific.pc.in"
     OUTPUT_NAME "hidapi-netbsd"
     LIBRARY_NAME "hidapi-netbsd"
+    BACKEND_TARGET hidapi_netbsd
+    LIBS_PRIVATE "${CMAKE_THREAD_LIBS_INIT}"
     DESCRIPTION "C Library for USB/Bluetooth HID device access from Linux, Mac OS X, FreeBSD, and Windows. This is the netbsd implementation."
 )

@@ -3,7 +3,8 @@ name: GitHub Builds
 on: [push, pull_request]
 
 env:
-  NIX_COMPILE_FLAGS:   -Wall -Wextra -pedantic -Werror
+  # -Wshorten-64-to-32 is on by default in Xcode builds (and so in `pod lib lint`)
+  NIX_COMPILE_FLAGS:   -Wall -Wextra -pedantic -Werror -Wshorten-64-to-32
   GNU_COMPILE_FLAGS: -Wall -Wextra -pedantic -Werror -Wformat-signedness
   MSVC_COMPILE_FLAGS: /W4 /WX
 
@@ -13,7 +14,7 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
     - name: Install build tools
       run: brew install autoconf automake libtool
     - name: Configure Automake
@@ -36,7 +37,7 @@ jobs:
     runs-on: macos-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     - name: Install dependencies
@@ -61,11 +62,11 @@ jobs:
       run: |
         # The macOS virtual device needs the com.apple.developer.hid.virtual.device
         # entitlement and interactive user consent, neither available on a hosted
-        # runner, so DeviceIO_darwin self-skips (CTest code 77). This still
-        # verifies the provider builds and the test runs/links.
+        # runner, so both darwin suites self-skip (CTest code 77). This still
+        # verifies the provider builds and the tests run/link.
         ASAN_OPTIONS=detect_leaks=0 ctest --output-on-failure
     - name: Check artifacts
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/shared/lib/libhidapi.dylib, \
                 install/shared/include/hidapi/hidapi.h, \
@@ -119,13 +120,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     - name: Install dependencies
       run: |
         sudo apt update
-        sudo apt install autoconf automake libudev1 libusb-1.0-0-dev pkg-config python3-pip ninja-build
+        # Ubuntu's libusb pkg-config file can request -ludev for the static consumer check.
+        sudo apt install autoconf automake libudev-dev libusb-1.0-0-dev pkg-config python3-pip ninja-build
         sudo -H pip3 install meson
     - name: Configure CMake
       run: |
@@ -143,13 +145,25 @@ jobs:
       run: ctest --output-on-failure
     - name: Check pkg-config package
       run: |
-        autoreconf --install --force hidapisrc/tests/pkg-config
+        autoreconf --install --force hidapisrc/src/tests/pkg-config
         mkdir -p build/pkg-config-test
         cd build/pkg-config-test
         CFLAGS="${GNU_COMPILE_FLAGS}" \
           PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/install/shared/lib/pkgconfig" \
-          "${GITHUB_WORKSPACE}/hidapisrc/tests/pkg-config/configure"
+          "${GITHUB_WORKSPACE}/hidapisrc/src/tests/pkg-config/configure"
         make V=1
+    - name: Check static pkg-config packages
+      run: |
+        # The static libraries are built with AddressSanitizer, so link with it too.
+        for package in hidapi hidapi-hidraw hidapi-libusb; do
+          mkdir -p "build/pkg-config-test-static/$package"
+          (cd "build/pkg-config-test-static/$package" &&
+            HIDAPI_PC_MODULE="$package" PKG_CONFIG="pkg-config --static" \
+              CFLAGS="${GNU_COMPILE_FLAGS} -fsanitize=address" \
+              PKG_CONFIG_PATH="${GITHUB_WORKSPACE}/install/static/lib/pkgconfig" \
+              "${GITHUB_WORKSPACE}/hidapisrc/src/tests/pkg-config/configure" &&
+            make V=1)
+        done
     - name: Run virtual-device tests (uhid -> hidraw; raw-gadget self-skips)
       working-directory: build/shared
       run: |
@@ -164,7 +178,7 @@ jobs:
         # exit); ASan use-after-free / overflow detection stays active.
         sudo env "ASAN_OPTIONS=detect_leaks=0" ctest --output-on-failure
     - name: Check artifacts
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/shared/lib/libhidapi-libusb.so, \
                 install/shared/lib/libhidapi-hidraw.so, \
@@ -218,7 +232,7 @@ jobs:
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     - name: Install dependencies
@@ -239,7 +253,7 @@ jobs:
       working-directory: build/msvc
       run: cmake --build . --config RelWithDebInfo --target install
     - name: Check artifacts CMake MSVC
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/msvc/lib/hidapi.lib, \
                 install/msvc/bin/hidapi.dll, \
@@ -280,7 +294,7 @@ jobs:
       run: |
         nmake install
     - name: Check artifacts CMake NMake MSVC
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/nmake/lib/hidapi.lib, \
                 install/nmake/bin/hidapi.dll, \
@@ -313,7 +327,7 @@ jobs:
       run: |
         nmake install
     - name: Check artifacts CMake NMake ClangCL
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/clang_cl/lib/hidapi.lib, \
                 install/clang_cl/bin/hidapi.dll, \
@@ -346,12 +360,184 @@ jobs:
         ninja
 
 
+  windows-cmake-no-crt:
+
+    name: windows no-CRT
+    runs-on: windows-latest
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        path: hidapisrc
+    - name: Set up MSVC developer environment
+      uses: TheMrMilchmann/setup-msvc-dev@v4
+      with:
+        arch: x64
+    - name: Install Ninja
+      shell: cmd
+      run: choco install ninja -y --no-progress
+    - name: Build MSVC Debug no-CRT DLL
+      shell: cmd
+      run: |
+        cmake -G Ninja ^
+          -S hidapisrc ^
+          -B build/no-crt-msvc-debug ^
+          -DCMAKE_C_COMPILER=cl ^
+          -DCMAKE_BUILD_TYPE=Debug ^
+          -DHIDAPI_NO_CRT=ON ^
+          -DBUILD_SHARED_LIBS=ON || exit /b 1
+        cmake --build build/no-crt-msvc-debug --target hidapi_winapi
+    - name: Build and check all no-CRT compilers
+      shell: pwsh
+      run: |
+        function Test-NoCrtDependencies {
+          param([string]$Path)
+          $deps = dumpbin /nologo /dependents $Path | Out-String
+          return $deps -notmatch '(?i)(vcruntime|ucrtbase|msvcrt|api-ms-win-crt|libgcc|libwinpthread|cygwin1)'
+        }
+
+        $ok = $true
+        foreach ($compiler in @('cl', 'clang-cl', 'gcc')) {
+          Write-Host "`n===== $compiler ====="
+          $build = "build\no-crt-$compiler"
+
+          cmake -G Ninja `
+            -B $build `
+            -S hidapisrc `
+            "-DCMAKE_C_COMPILER=$compiler" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_SHARED_LIBS=OFF `
+            -DHIDAPI_NO_CRT=ON `
+            -DHIDAPI_WITH_TESTS=OFF `
+            -DHIDAPI_BUILD_HIDTEST=OFF
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          cmake --build $build
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          $lib = Get-ChildItem "$build\src\windows" -File |
+            Where-Object { $_.Name -eq 'hidapi.lib' -or $_.Name -eq 'libhidapi.a' } |
+            Select-Object -First 1
+          if (-not $lib) {
+            Write-Host "::error title=$compiler::no-CRT static library not found"
+            $ok = $false
+            continue
+          }
+
+          $probeBuild = "$build\probes"
+          cmake -G Ninja `
+            -B $probeBuild `
+            -S hidapisrc\windows\test\no_crt `
+            "-DCMAKE_C_COMPILER=$compiler" `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DHIDAPI_SOURCE_DIR=$((Get-Location).Path)\hidapisrc" `
+            "-DHIDAPI_LIBRARY=$($lib.FullName)"
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          cmake --build $probeBuild
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          foreach ($probeName in @('no_crt_init_probe', 'no_crt_mem_probe')) {
+            $probePath = Join-Path $probeBuild "$probeName.exe"
+            $proc = Start-Process -FilePath $probePath -PassThru
+            if (-not $proc.WaitForExit(5000)) {
+              $proc.Kill()
+              Write-Host "::error title=$compiler/$probeName::no-CRT probe timed out"
+              $ok = $false
+              continue
+            }
+            if ($proc.ExitCode -ne 0) {
+              Write-Host "::error title=$compiler/$probeName::no-CRT probe exited with $($proc.ExitCode)"
+              $ok = $false
+            }
+
+            if (-not (Test-NoCrtDependencies $probePath)) {
+              Write-Host "::error title=$compiler/$probeName::CRT dependency found in the no-CRT probe"
+              $ok = $false
+            }
+          }
+
+          $sharedBuild = "$build-shared"
+          cmake -G Ninja `
+            -B $sharedBuild `
+            -S hidapisrc `
+            "-DCMAKE_C_COMPILER=$compiler" `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DBUILD_SHARED_LIBS=ON `
+            -DHIDAPI_NO_CRT=ON `
+            -DHIDAPI_WITH_TESTS=OFF `
+            -DHIDAPI_BUILD_HIDTEST=OFF
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          cmake --build $sharedBuild
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          $dll = Get-ChildItem "$sharedBuild\src\windows" -File -Filter '*.dll' |
+            Select-Object -First 1
+          if (-not $dll) {
+            Write-Host "::error title=$compiler::no-CRT shared DLL not found"
+            $ok = $false
+            continue
+          }
+
+          if (-not (Test-NoCrtDependencies $dll.FullName)) {
+            Write-Host "::error title=$compiler::CRT dependency found in the no-CRT shared DLL"
+            $ok = $false
+          }
+          $exports = dumpbin /nologo /exports $dll.FullName | Out-String
+          if ($exports -notmatch '(?m)\bhid_init\b') {
+            Write-Host "::error title=$compiler::hid_init missing from the no-CRT shared DLL"
+            $ok = $false
+          }
+
+          $implib = Get-ChildItem "$sharedBuild\src\windows" -File |
+            Where-Object { $_.Name -eq 'hidapi.lib' -or $_.Name -eq 'libhidapi.dll.a' } |
+            Select-Object -First 1
+          if (-not $implib) {
+            Write-Host "::error title=$compiler::no-CRT shared import library not found"
+            $ok = $false
+            continue
+          }
+
+          $sharedProbeBuild = "$build\shared-probe"
+          cmake -G Ninja `
+            -B $sharedProbeBuild `
+            -S hidapisrc\windows\test\no_crt `
+            "-DCMAKE_C_COMPILER=$compiler" `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DHIDAPI_SOURCE_DIR=$((Get-Location).Path)\hidapisrc" `
+            "-DHIDAPI_LIBRARY=$($lib.FullName)" `
+            "-DHIDAPI_SHARED_LIBRARY=$($dll.FullName)" `
+            "-DHIDAPI_SHARED_IMPLIB=$($implib.FullName)"
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          cmake --build $sharedProbeBuild --target no_crt_shared_init_probe
+          if ($LASTEXITCODE -ne 0) { $ok = $false; continue }
+
+          $sharedProbePath = Join-Path $sharedProbeBuild "no_crt_shared_init_probe.exe"
+          $proc = Start-Process -FilePath $sharedProbePath -PassThru
+          if (-not $proc.WaitForExit(5000)) {
+            $proc.Kill()
+            Write-Host "::error title=$compiler/no_crt_shared_init_probe::shared no-CRT probe timed out"
+            $ok = $false
+          } elseif ($proc.ExitCode -ne 0) {
+            Write-Host "::error title=$compiler/no_crt_shared_init_probe::shared no-CRT probe exited with $($proc.ExitCode)"
+            $ok = $false
+          }
+
+          if (-not (Test-NoCrtDependencies $sharedProbePath)) {
+            Write-Host "::error title=$compiler/no_crt_shared_init_probe::CRT dependency found in the shared no-CRT probe"
+            $ok = $false
+          }
+        }
+        if (-not $ok) { exit 1 }
+
   windows-cmake-mingw:
 
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     # MinGW builds with gcc and runs in its own job, deliberately without the
@@ -365,7 +551,7 @@ jobs:
       working-directory: build\mingw
       run: cmake --build . --target install
     - name: Check artifacts MinGW
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/mingw/lib/libhidapi.dll.a, \
                 install/mingw/bin/libhidapi.dll, \
@@ -389,24 +575,82 @@ jobs:
       run: ctest --no-compress-output --output-on-failure
 
 
+  windows-cygwin:
+
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        # A login shell with CYGWIN_NOWINPATH set gets a Cygwin-only PATH, so
+        # no toolchain preinstalled on the runner (MinGW gcc, Strawberry Perl,
+        # ...) leaks into the build. CHERE_INVOKING keeps the step's working
+        # directory; igncr because the runner writes step scripts with CRLF.
+        shell: C:\cygwin\bin\bash.exe --login -o igncr -eo pipefail '{0}'
+
+    env:
+      CYGWIN_NOWINPATH: 1
+      CHERE_INVOKING: 1
+
+    steps:
+    # The autotools under Cygwin need LF line endings, not the runner's
+    # default core.autocrlf=true checkout.
+    - name: Check out with LF line endings
+      shell: pwsh
+      run: git config --global core.autocrlf input
+    - uses: actions/checkout@v7
+    # gcc-g++ too: configure.ac runs AC_PROG_CXX, and without a C++ compiler
+    # libtool's C++ preprocessor check fails configure.
+    - name: Install Cygwin
+      uses: cygwin/cygwin-install-action@v7
+      with:
+        add-to-path: false
+        packages: autoconf automake libtool make gcc-core gcc-g++ pkg-config
+    - name: Configure Automake
+      run: |
+        ./bootstrap
+        ./configure
+    - name: Build Automake
+      run: |
+        # Warning flags go to make rather than configure, where -Werror would
+        # break configure's own feature tests.
+        make V=1 CFLAGS="-g -O2 ${GNU_COMPILE_FLAGS}"
+        make DESTDIR="${PWD}/install" install
+    - name: Check artifacts
+      uses: andstor/file-existence-action@v3
+      with:
+        files: "install/usr/local/bin/cyghidapi-0.dll, \
+                install/usr/local/lib/libhidapi.dll.a, \
+                install/usr/local/include/hidapi/hidapi.h, \
+                install/usr/local/lib/pkgconfig/hidapi.pc, \
+                install/usr/local/lib/pkgconfig/hidapi-winapi.pc"
+        fail: true
+    - name: Run hidtest
+      timeout-minutes: 2
+      run: |
+        # Runtime smoke test of the Cygwin build: hid_init() and hid_enumerate()
+        # must work. No test device is attached, so hidtest ends with
+        # "unable to open device" and exit code 1.
+        ./hidtest/hidtest || test $? -eq 1
+
+
   windows-msbuild:
 
     runs-on: windows-latest
 
     steps:
-    - uses: actions/checkout@v3
-    - uses: microsoft/setup-msbuild@v1.1
+    - uses: actions/checkout@v7
+    - uses: microsoft/setup-msbuild@v3
     - name: MSBuild x86 MSVC
       run: msbuild windows\hidapi.sln /p:Configuration=Release /p:Platform=Win32
     - name: Check artifacts x86
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "windows/Release/hidapi.dll, windows/Release/hidapi.lib, windows/Release/hidapi.pdb"
         fail: true
     - name: MSBuild x64 MSVC
       run: msbuild windows\hidapi.sln /p:Configuration=Release /p:Platform=x64
     - name: Check artifacts x64
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "windows/x64/Release/hidapi.dll, windows/x64/Release/hidapi.lib, windows/x64/Release/hidapi.pdb"
         fail: true
@@ -420,7 +664,7 @@ jobs:
         Copy-Item "windows\x64\Release\hidapi.dll","windows\x64\Release\hidapi.lib","windows\x64\Release\hidapi.pdb" -Destination "artifacts\x64"
         Copy-Item "hidapi\hidapi.h","windows\hidapi_winapi.h" -Destination "artifacts\include"
     - name: Upload artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: hidapi-win
         path: artifacts/
@@ -432,7 +676,7 @@ jobs:
     runs-on: ubuntu-latest
     container: fedora:latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     - name: Install dependencies
@@ -463,7 +707,7 @@ jobs:
       working-directory: hidapisrc/windows
       run: make -f Makefile-manual OS=MINGW CC=x86_64-w64-mingw32-gcc
     - name: Check artifacts
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/shared-cmake/bin/libhidapi.dll, \
                 install/shared-cmake/lib/libhidapi.dll.a, \
@@ -502,7 +746,7 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     - name: Install dependencies
@@ -538,7 +782,7 @@ jobs:
         cd ../libusb
         make -f Makefile-manual
     - name: Check artifacts
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/shared-cmake/lib/libhidapi-libusb.so, \
                 install/shared-cmake/lib/libhidapi-hidraw.so, \
@@ -579,7 +823,7 @@ jobs:
       # A bug in musl: https://www.openwall.com/lists/musl/2020/01/20/2
       ALPINE_COMPILE_FLAGS: ${GNU_COMPILE_FLAGS} -Wno-overflow
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
       with:
         path: hidapisrc
     - name: Install dependencies
@@ -620,7 +864,7 @@ jobs:
         cd ../libusb
         make -f Makefile-manual
     - name: Check artifacts
-      uses: andstor/file-existence-action@v2
+      uses: andstor/file-existence-action@v3
       with:
         files: "install/shared-cmake/lib/libhidapi-libusb.so, \
                 install/shared-cmake/lib/libhidapi-hidraw.so, \

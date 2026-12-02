@@ -254,7 +254,7 @@ m4_define([HIDAPI_CONFIGURE_BACKEND_PC], [
 			-e "s|@HIDAPI_BACKEND_DESCRIPTION@|$3|g" \
 			-e "s|@HIDAPI_BACKEND_LIBRARY_NAME@|$4|g" \
 			-e "s|@HIDAPI_BACKEND_REQUIRES_PRIVATE@|$5|g" \
-			-e "s|@HIDAPI_BACKEND_LIBS_PRIVATE@|$6|g" \
+			-e "s|@HIDAPI_PC_LIBS_PRIVATE@|$6|g" \
 			"$1" > "$1.tmp" &&
 		mv "$1.tmp" "$1"
 	], [$7])

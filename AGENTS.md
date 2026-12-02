@@ -56,17 +56,16 @@ generate example/test code that respects it. The authoritative reference is
 
 ### Library lifecycle
 
-- Call `hid_init()` before any other HIDAPI function. Implicit lazy initialization exists, but
-  must not be relied upon when more than one thread may make the first call.
-- Call `hid_exit()` last, after every device has been closed. `hid_exit()` deinitializes the
-  whole library; no HIDAPI function other than a new `hid_init()` may be called after it, and
-  device handles obtained before it are invalid.
-- `hid_init()`/`hid_exit()` must never run concurrently with any other HIDAPI function.
+- Call `hid_init()` before starting threads that use HIDAPI. Implicit lazy initialization
+  exists, but must not be relied upon when more than one thread may make the first call.
+- Call `hid_exit()` last, after all other calls have returned and every device has been closed.
+  `hid_exit()` deinitializes the whole library; no HIDAPI function other than a new `hid_init()`
+  may be called after it, and device handles obtained before it are invalid.
 
 ### Concurrency
 
-- HIDAPI v0.x.x is **not thread-safe**. The following must not be called concurrently from
-  different threads: `hid_init`, `hid_exit`, `hid_enumerate`, `hid_open`, `hid_open_path`,
+- HIDAPI v0.x.x is **not thread-safe**. The following functions must be serialized with one
+  another: `hid_init`, `hid_exit`, `hid_enumerate`, `hid_open`, `hid_open_path`,
   `hid_close`, `hid_error(NULL)` — the global error string is one reason.
 - Functions taking a `hid_device *` are not individually thread-safe, but different devices may
   be used from different threads — i.e. a dedicated thread per device.
@@ -74,6 +73,12 @@ generate example/test code that respects it. The authoritative reference is
 - Since v0.15.0, a dedicated read thread using only `hid_read`, `hid_read_timeout` and
   `hid_read_error` is safe alongside other operations on the same device from another thread.
   Do not use `hid_error` from such a thread; use `hid_read_error`.
+- Since v0.16.0, `hid_read_interrupt` can wake a blocked read from another thread.
+  Calls to `hid_read_interrupt`, `hid_is_read_interrupted` and `hid_read_clear_interrupt`
+  on the same device must be serialized against one another, including repeated calls to
+  the same function. Keep the device alive until every call using it has returned; do not
+  overlap these functions with `hid_close` or `hid_exit`. Clear only after the read returns
+  when deterministic read-interruption behavior is required.
 - macOS: `hid_init()` and `hid_exit()` must be called from the same thread, and that thread must
   stay alive until all devices are closed and `hid_exit()` has completed.
 
