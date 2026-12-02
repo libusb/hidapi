@@ -34,7 +34,7 @@ jobs:
         printf '%s\n' 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt
         sudo apt update
         sudo apt install -y --no-install-recommends \
-          build-essential cmake libudev-dev libusb-1.0-0-dev python3 \
+          build-essential cmake libudev1 libusb-1.0-0-dev python3 \
           qemu-system-x86 virtme-ng linux-image-generic
         # raw_gadget ships in the generic kernel's modules-extra; install that
         # plus headers (needed to build dummy_hcd, which Ubuntu doesn't package).

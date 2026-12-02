@@ -10,10 +10,7 @@ target_link_libraries(hidapi_hidraw PUBLIC hidapi_include)
 
 find_package(Threads REQUIRED)
 
-include(FindPkgConfig)
-pkg_check_modules(libudev REQUIRED IMPORTED_TARGET libudev)
-
-target_link_libraries(hidapi_hidraw PRIVATE PkgConfig::libudev Threads::Threads)
+target_link_libraries(hidapi_hidraw PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 
 set_target_properties(hidapi_hidraw
     PROPERTIES
@@ -29,6 +26,10 @@ add_library(hidapi::hidraw ALIAS hidapi_hidraw)
 # compatibility with raw library link
 add_library(hidapi-hidraw ALIAS hidapi_hidraw)
 
+if(HIDAPI_WITH_TESTS)
+    add_subdirectory(test)
+endif()
+
 if(HIDAPI_INSTALL_TARGETS)
     install(TARGETS hidapi_hidraw EXPORT hidapi
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
@@ -37,11 +38,19 @@ if(HIDAPI_INSTALL_TARGETS)
     )
 endif()
 
+set(HIDAPI_HIDRAW_PC_LIBS_PRIVATE "${CMAKE_THREAD_LIBS_INIT}")
+foreach(lib IN LISTS CMAKE_DL_LIBS)
+    if(IS_ABSOLUTE "${lib}" OR lib MATCHES "^-")
+        string(APPEND HIDAPI_HIDRAW_PC_LIBS_PRIVATE " ${lib}")
+    else()
+        string(APPEND HIDAPI_HIDRAW_PC_LIBS_PRIVATE " -l${lib}")
+    endif()
+endforeach()
+
 hidapi_configure_pc("${PROJECT_ROOT}/pc/hidapi-backend-specific.pc.in"
     OUTPUT_NAME "hidapi-hidraw"
     LIBRARY_NAME "hidapi-hidraw"
     BACKEND_TARGET hidapi_hidraw
-    REQUIRES_PRIVATE "libudev"
-    LIBS_PRIVATE "${CMAKE_THREAD_LIBS_INIT}"
+    LIBS_PRIVATE "${HIDAPI_HIDRAW_PC_LIBS_PRIVATE}"
     DESCRIPTION "C Library for USB/Bluetooth HID device access from Linux, Mac OS X, FreeBSD, and Windows. This is the hidraw implementation."
 )

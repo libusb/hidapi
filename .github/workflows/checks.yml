@@ -104,7 +104,7 @@ jobs:
       timeout-minutes: 10
       run: |
         sudo apt update
-        sudo apt install -y libudev-dev libusb-1.0-0-dev ninja-build gcc-13
+        sudo apt install -y libudev1 libusb-1.0-0-dev ninja-build gcc-13
     - name: Configure
       timeout-minutes: 5
       run: cmake -B build -S src -GNinja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DHIDAPI_WITH_TESTS=ON -DHIDAPI_BUILD_HIDTEST=ON -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_C_STANDARD=11
