@@ -97,9 +97,15 @@ if(HIDAPI_INSTALL_TARGETS)
     )
 endif()
 
+set(HIDAPI_WINAPI_PC_LIBS_PRIVATE ${HIDAPI_WINAPI_SYSTEM_LIBS})
+list(TRANSFORM HIDAPI_WINAPI_PC_LIBS_PRIVATE PREPEND "-l")
+list(JOIN HIDAPI_WINAPI_PC_LIBS_PRIVATE " " HIDAPI_WINAPI_PC_LIBS_PRIVATE)
+
 hidapi_configure_pc("${PROJECT_ROOT}/pc/hidapi-backend-specific.pc.in"
     OUTPUT_NAME "hidapi-winapi"
     LIBRARY_NAME "hidapi"
+    BACKEND_TARGET hidapi_winapi
+    LIBS_PRIVATE "${HIDAPI_WINAPI_PC_LIBS_PRIVATE}"
     DESCRIPTION "C Library for USB/Bluetooth HID device access from Linux, Mac OS X, FreeBSD, and Windows. This is the WinAPI implementation."
 )
 
