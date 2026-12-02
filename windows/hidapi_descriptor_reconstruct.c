@@ -143,6 +143,8 @@ static struct rd_main_item_node * rd_append_main_item_node(int first_bit, int la
 	}
 
 	new_list_node = (struct rd_main_item_node *)HIDAPI_MALLOC(sizeof(*new_list_node)); // Create new list entry
+	if (new_list_node == NULL)
+		return NULL;
 	new_list_node->FirstBit = first_bit;
 	new_list_node->LastBit = last_bit;
 	new_list_node->TypeOfNode = type_of_node;
@@ -161,6 +163,10 @@ static struct  rd_main_item_node * rd_insert_main_item_node(int first_bit, int l
 	struct rd_main_item_node *next_item = (*list)->next;
 	(*list)->next = NULL;
 	rd_append_main_item_node(first_bit, last_bit, type_of_node, caps_index, collection_index, main_item_type, report_id, list);
+	if ((*list)->next == NULL) {
+		(*list)->next = next_item;
+		return NULL;
+	}
 	(*list)->next->next = next_item;
 	return (*list)->next;
 }
@@ -183,10 +189,11 @@ static struct rd_main_item_node * rd_search_main_item_list_for_bit_position(int 
 int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned char *buf, size_t buf_size)
 {
 	hidp_preparsed_data *pp_data = (hidp_preparsed_data *) preparsed_data;
+	int result = -1;
 
 	// Check if MagicKey is correct, to ensure that pp_data points to an valid preparse data structure
 	if (HIDAPI_MEMCMP(pp_data->MagicKey, "HidP KDR", 8) != 0) {
-		return -1;
+		return result;
 	}
 
 	struct rd_buffer rpt_desc = {
@@ -195,6 +202,15 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 		.byte_idx = 0
 	};
 
+	rd_bit_range ****coll_bit_range = NULL;
+	int *coll_levels = NULL;
+	int *coll_number_of_direct_childs = NULL;
+	USHORT **coll_child_order = NULL;
+	struct rd_main_item_node **coll_begin_lookup = NULL;
+	struct rd_main_item_node **coll_end_lookup = NULL;
+	struct rd_main_item_node *main_item_list = NULL; // List root
+
+	{
 	// Set pointer to the first node of link_collection_nodes
 	phid_pp_link_collection_node link_collection_nodes = (phid_pp_link_collection_node)(((unsigned char*)&pp_data->caps[0]) + pp_data->FirstByteOfLinkCollectionArray);
 
@@ -204,14 +220,21 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	// ****************************************************************************************************************************
 	
 	// Allocate memory and initialize lookup table
-	rd_bit_range ****coll_bit_range;
-	coll_bit_range = (rd_bit_range ****)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(*coll_bit_range));
+	coll_bit_range = (rd_bit_range ****)HIDAPI_CALLOC(pp_data->NumberLinkCollectionNodes, sizeof(*coll_bit_range));
+	if (coll_bit_range == NULL)
+		goto cleanup;
 	for (USHORT collection_node_idx = 0; collection_node_idx < pp_data->NumberLinkCollectionNodes; collection_node_idx++) {
-		coll_bit_range[collection_node_idx] = (rd_bit_range ***)HIDAPI_MALLOC(256 * sizeof(*coll_bit_range[0])); // 256 possible report IDs (incl. 0x00)
+		coll_bit_range[collection_node_idx] = (rd_bit_range ***)HIDAPI_CALLOC(256, sizeof(*coll_bit_range[0])); // 256 possible report IDs (incl. 0x00)
+		if (coll_bit_range[collection_node_idx] == NULL)
+			goto cleanup;
 		for (int reportid_idx = 0; reportid_idx < 256; reportid_idx++) {
-			coll_bit_range[collection_node_idx][reportid_idx] = (rd_bit_range **)HIDAPI_MALLOC(NUM_OF_HIDP_REPORT_TYPES * sizeof(*coll_bit_range[0][0]));
+			coll_bit_range[collection_node_idx][reportid_idx] = (rd_bit_range **)HIDAPI_CALLOC(NUM_OF_HIDP_REPORT_TYPES, sizeof(*coll_bit_range[0][0]));
+			if (coll_bit_range[collection_node_idx][reportid_idx] == NULL)
+				goto cleanup;
 			for (int rt_idx = 0; rt_idx < NUM_OF_HIDP_REPORT_TYPES; rt_idx++) {
 				coll_bit_range[collection_node_idx][reportid_idx][rt_idx] = (rd_bit_range *)HIDAPI_MALLOC(sizeof(rd_bit_range));
+				if (coll_bit_range[collection_node_idx][reportid_idx][rt_idx] == NULL)
+					goto cleanup;
 				coll_bit_range[collection_node_idx][reportid_idx][rt_idx]->FirstBit = -1;
 				coll_bit_range[collection_node_idx][reportid_idx][rt_idx]->LastBit = -1;
 			}
@@ -243,8 +266,10 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	//  coll_number_of_direct_childs[COLLECTION_INDEX]
 	// *************************************************************************
 	int max_coll_level = 0;
-	int *coll_levels = (int *)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(coll_levels[0]));
-	int *coll_number_of_direct_childs = (int *)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(coll_number_of_direct_childs[0]));
+	coll_levels = (int *)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(coll_levels[0]));
+	coll_number_of_direct_childs = (int *)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(coll_number_of_direct_childs[0]));
+	if (coll_levels == NULL || coll_number_of_direct_childs == NULL)
+		goto cleanup;
 	HIDAPI_MEMSET(coll_levels, -1,
 	              pp_data->NumberLinkCollectionNodes * sizeof(coll_levels[0]));
 	HIDAPI_MEMSET(coll_number_of_direct_childs, 0,
@@ -309,9 +334,14 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	// Determine child collection order of the whole hierarchy, based on previously determined bit ranges
 	// and store it this index coll_child_order[COLLECTION_INDEX][DIRECT_CHILD_INDEX]
 	// **************************************************************************************************
-	USHORT **coll_child_order = (USHORT **)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(*coll_child_order));
+	coll_child_order = (USHORT **)HIDAPI_CALLOC(pp_data->NumberLinkCollectionNodes, sizeof(*coll_child_order));
+	if (coll_child_order == NULL) {
+		goto cleanup;
+	}
 	{
 		BOOLEAN *coll_parsed_flag = (BOOLEAN *)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(coll_parsed_flag[0]));
+		if (coll_parsed_flag == NULL)
+			goto cleanup;
 		for (USHORT collection_node_idx = 0; collection_node_idx < pp_data->NumberLinkCollectionNodes; collection_node_idx++) {
 			coll_parsed_flag[collection_node_idx] = FALSE;
 		}
@@ -322,6 +352,10 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 				(coll_parsed_flag[link_collection_nodes[collection_node_idx].FirstChild] == FALSE)) {
 				coll_parsed_flag[link_collection_nodes[collection_node_idx].FirstChild] = TRUE;
 				coll_child_order[collection_node_idx] = (USHORT *)HIDAPI_MALLOC((coll_number_of_direct_childs[collection_node_idx]) * sizeof(*coll_child_order[0]));
+				if (coll_child_order[collection_node_idx] == NULL) {
+					HIDAPI_FREE(coll_parsed_flag);
+					goto cleanup;
+				}
 
 				{
 					// Create list of child collection indices
@@ -378,12 +412,16 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	// ***************************************************************************************
 	// Create sorted main_item_list containing all the Collection and CollectionEnd main items
 	// ***************************************************************************************
-	struct rd_main_item_node *main_item_list = NULL; // List root
 	// Lookup table to find the Collection items in the list by index
-	struct rd_main_item_node **coll_begin_lookup = (struct rd_main_item_node **)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(*coll_begin_lookup));
-	struct rd_main_item_node **coll_end_lookup = (struct rd_main_item_node **)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(*coll_end_lookup));
+	coll_begin_lookup = (struct rd_main_item_node **)HIDAPI_CALLOC(pp_data->NumberLinkCollectionNodes, sizeof(*coll_begin_lookup));
+	coll_end_lookup = (struct rd_main_item_node **)HIDAPI_CALLOC(pp_data->NumberLinkCollectionNodes, sizeof(*coll_end_lookup));
+	if (coll_begin_lookup == NULL || coll_end_lookup == NULL)
+		goto cleanup;
 	{
 		int *coll_last_written_child = (int *)HIDAPI_MALLOC(pp_data->NumberLinkCollectionNodes * sizeof(coll_last_written_child[0]));
+		if (coll_last_written_child == NULL) {
+			goto cleanup;
+		}
 		HIDAPI_MEMSET(coll_last_written_child, -1,
 		              pp_data->NumberLinkCollectionNodes * sizeof(coll_last_written_child[0]));
 
@@ -392,6 +430,10 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 		struct rd_main_item_node *firstDelimiterNode = NULL;
 		struct rd_main_item_node *delimiterCloseNode = NULL;
 		coll_begin_lookup[0] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_collection, 0, &main_item_list);
+		if (coll_begin_lookup[0] == NULL) {
+			HIDAPI_FREE(coll_last_written_child);
+			goto cleanup;
+		}
 		while (actual_coll_level >= 0) {
 			if ((coll_number_of_direct_childs[collection_node_idx] != 0) &&
 				(coll_last_written_child[collection_node_idx] == -1)) {
@@ -408,12 +450,24 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 					// Aliased Collection (First node in link_collection_nodes -> Last entry in report descriptor output)
 					firstDelimiterNode = main_item_list;
 					coll_begin_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_usage, 0, &main_item_list);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					coll_begin_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_close, 0, &main_item_list);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					delimiterCloseNode = main_item_list;
 				}
 				else {
 					// Normal not aliased collection
 					coll_begin_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_collection, 0, &main_item_list);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					actual_coll_level++;
 				}
 
@@ -434,27 +488,55 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 					// Aliased Collection (First node in link_collection_nodes -> Last entry in report descriptor output)
 					firstDelimiterNode = main_item_list;
 					coll_begin_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_usage, 0, &main_item_list);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					coll_begin_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_close, 0, &main_item_list);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					delimiterCloseNode = main_item_list;
 				}
 				else if (link_collection_nodes[collection_node_idx].IsAlias && (firstDelimiterNode != NULL)) {
 					coll_begin_lookup[collection_node_idx] = rd_insert_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_usage, 0, &firstDelimiterNode);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 				}
 				else if (!link_collection_nodes[collection_node_idx].IsAlias && (firstDelimiterNode != NULL)) {
 					coll_begin_lookup[collection_node_idx] = rd_insert_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_usage, 0, &firstDelimiterNode);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					coll_begin_lookup[collection_node_idx] = rd_insert_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_delimiter_open, 0, &firstDelimiterNode);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					firstDelimiterNode = NULL;
 					main_item_list = delimiterCloseNode;
 					delimiterCloseNode = NULL; // Last entry of alias has .IsAlias == FALSE
 				}
 				if (!link_collection_nodes[collection_node_idx].IsAlias) {
 					coll_begin_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_collection, 0, &main_item_list);
+					if (coll_begin_lookup[collection_node_idx] == NULL) {
+						HIDAPI_FREE(coll_last_written_child);
+						goto cleanup;
+					}
 					actual_coll_level++;
 				}
 			}
 			else {
 				actual_coll_level--;
 				coll_end_lookup[collection_node_idx] = rd_append_main_item_node(0, 0, rd_item_node_collection, 0, collection_node_idx, rd_collection_end, 0, &main_item_list);
+				if (coll_end_lookup[collection_node_idx] == NULL) {
+					HIDAPI_FREE(coll_last_written_child);
+					goto cleanup;
+				}
 				collection_node_idx = link_collection_nodes[collection_node_idx].Parent;
 			}
 		}
@@ -497,27 +579,32 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 			if (pp_data->caps[caps_idx].IsAlias && (firstDelimiterNode == NULL)) {
 				// Aliased Usage (First node in pp_data->caps -> Last entry in report descriptor output)
 				firstDelimiterNode = list_node;
-				rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_usage, pp_data->caps[caps_idx].ReportID, &list_node);
-				rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_close, pp_data->caps[caps_idx].ReportID, &list_node);
+				if (rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_usage, pp_data->caps[caps_idx].ReportID, &list_node) == NULL)
+					goto cleanup;
+				if (rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_close, pp_data->caps[caps_idx].ReportID, &list_node) == NULL)
+					goto cleanup;
 				delimiterCloseNode = list_node;
 			} else if (pp_data->caps[caps_idx].IsAlias && (firstDelimiterNode != NULL)) {
-				rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_usage, pp_data->caps[caps_idx].ReportID, &list_node);
+				if (rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_usage, pp_data->caps[caps_idx].ReportID, &list_node) == NULL)
+					goto cleanup;
 			}
 			else if (!pp_data->caps[caps_idx].IsAlias && (firstDelimiterNode != NULL)) {
 				// Aliased Collection (Last node in pp_data->caps -> First entry in report descriptor output)
-				rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_usage, pp_data->caps[caps_idx].ReportID, &list_node);
-				rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_open, pp_data->caps[caps_idx].ReportID, &list_node);
+				if (rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_usage, pp_data->caps[caps_idx].ReportID, &list_node) == NULL)
+					goto cleanup;
+				if (rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, rd_delimiter_open, pp_data->caps[caps_idx].ReportID, &list_node) == NULL)
+					goto cleanup;
 				firstDelimiterNode = NULL;
 				list_node = delimiterCloseNode;
 				delimiterCloseNode = NULL; // Last entry of alias has .IsAlias == FALSE
 			}
 			if (!pp_data->caps[caps_idx].IsAlias) {
-				rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, (rd_main_items) rt_idx, pp_data->caps[caps_idx].ReportID, &list_node);
+				if (rd_insert_main_item_node(first_bit, last_bit, rd_item_node_cap, caps_idx, pp_data->caps[caps_idx].LinkCollection, (rd_main_items) rt_idx, pp_data->caps[caps_idx].ReportID, &list_node) == NULL)
+					goto cleanup;
 			}
 		}
 	}
 
-	int result = -1;
 
 	// ***********************************************************
 	// Add const main items for padding to main_item_list
@@ -556,7 +643,11 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 						(last_report_item_lookup[list->MainItemType][list->ReportID]->FirstBit != list->FirstBit) // Happens in case of IsMultipleItemsForArray for multiple dedicated usages for a multi-button array
 						) {
 						struct rd_main_item_node *list_node = rd_search_main_item_list_for_bit_position(last_bit_position[list->MainItemType][list->ReportID], list->MainItemType, list->ReportID, &last_report_item_lookup[list->MainItemType][list->ReportID]);
-						rd_insert_main_item_node(last_bit_position[list->MainItemType][list->ReportID] + 1, list->FirstBit - 1, rd_item_node_padding, -1, 0, list->MainItemType, list->ReportID, &list_node);
+						if (rd_insert_main_item_node(last_bit_position[list->MainItemType][list->ReportID] + 1, list->FirstBit - 1, rd_item_node_padding, -1, 0, list->MainItemType, list->ReportID, &list_node) == NULL) {
+							HIDAPI_FREE(last_report_item_lookup);
+							HIDAPI_FREE(last_bit_position);
+							goto cleanup;
+						}
 					}
 					if (list->ReportID != 0) {
 						devicehasReportIDs = TRUE;
@@ -579,7 +670,11 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 					int padding = 8 - ((last_bit_position[rt_idx][reportid_idx] + 1) % 8);
 					if (padding < 8) {
 						// Insert padding item after item referenced in last_report_item_lookup
-						rd_insert_main_item_node(last_bit_position[rt_idx][reportid_idx] + 1, last_bit_position[rt_idx][reportid_idx] + padding, rd_item_node_padding, -1, 0, (rd_main_items) rt_idx, (unsigned char) reportid_idx, &last_report_item_lookup[rt_idx][reportid_idx]);
+						if (rd_insert_main_item_node(last_bit_position[rt_idx][reportid_idx] + 1, last_bit_position[rt_idx][reportid_idx] + padding, rd_item_node_padding, -1, 0, (rd_main_items) rt_idx, (unsigned char) reportid_idx, &last_report_item_lookup[rt_idx][reportid_idx]) == NULL) {
+							HIDAPI_FREE(last_report_item_lookup);
+							HIDAPI_FREE(last_bit_position);
+							goto cleanup;
+						}
 						if (last_report_item_lookup[rt_idx][reportid_idx] == node_before_top_level_coll_end) {
 							// If this padding item is at the end of the top level collection, update node_before_top_level_coll_end
 							node_before_top_level_coll_end = last_report_item_lookup[rt_idx][reportid_idx]->next;
@@ -601,7 +696,11 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 
 				if (padding > 0) {
 					// Insert padding item after item referenced in last_report_item_lookup
-					rd_insert_main_item_node(last_bit_position[rt_idx][reportId] + 1, last_bit_position[rt_idx][reportId] + padding, rd_item_node_padding, -1, 0, (rd_main_items)rt_idx, reportId, &node_before_top_level_coll_end);
+					if (rd_insert_main_item_node(last_bit_position[rt_idx][reportId] + 1, last_bit_position[rt_idx][reportId] + padding, rd_item_node_padding, -1, 0, (rd_main_items)rt_idx, reportId, &node_before_top_level_coll_end) == NULL) {
+						HIDAPI_FREE(last_report_item_lookup);
+						HIDAPI_FREE(last_bit_position);
+						goto cleanup;
+					}
 				}
 			}
 		}
@@ -614,7 +713,6 @@ int hid_winapi_descriptor_reconstruct_pp_data(void *preparsed_data, unsigned cha
 	// ***********************************
 	// Encode the report descriptor output
 	// ***********************************
-	{
 	UCHAR last_report_id = 0;
 	USAGE last_usage_page = 0;
 	LONG last_physical_min = 0;// If both, Physical Minimum and Physical Maximum are 0, the logical limits should be taken as physical limits according USB HID spec 1.11 chapter 6.2.2.7
@@ -1024,18 +1122,24 @@ cleanup:
 	}
 
 	// Free multidimensionable array: coll_bit_range[COLLECTION_INDEX][REPORT_ID][INPUT/OUTPUT/FEATURE]
-	// Free multidimensionable array: coll_child_order[COLLECTION_INDEX][DIRECT_CHILD_INDEX]
-	for (USHORT collection_node_idx = 0; collection_node_idx < pp_data->NumberLinkCollectionNodes; collection_node_idx++) {
+	for (USHORT collection_node_idx = 0; coll_bit_range != NULL && collection_node_idx < pp_data->NumberLinkCollectionNodes; collection_node_idx++) {
+		if (coll_bit_range[collection_node_idx] == NULL)
+			continue;
 		for (int reportid_idx = 0; reportid_idx < 256; reportid_idx++) {
+			if (coll_bit_range[collection_node_idx][reportid_idx] == NULL)
+				continue;
 			for (int rt_idx = 0; rt_idx < NUM_OF_HIDP_REPORT_TYPES; rt_idx++) {
 				HIDAPI_FREE(coll_bit_range[collection_node_idx][reportid_idx][rt_idx]);
 			}
 			HIDAPI_FREE(coll_bit_range[collection_node_idx][reportid_idx]);
 		}
 		HIDAPI_FREE(coll_bit_range[collection_node_idx]);
-		if (coll_number_of_direct_childs[collection_node_idx] != 0) HIDAPI_FREE(coll_child_order[collection_node_idx]);
 	}
 	HIDAPI_FREE(coll_bit_range);
+
+	// Free multidimensionable array: coll_child_order[COLLECTION_INDEX][DIRECT_CHILD_INDEX]
+	for (USHORT collection_node_idx = 0; coll_child_order != NULL && collection_node_idx < pp_data->NumberLinkCollectionNodes; collection_node_idx++)
+		HIDAPI_FREE(coll_child_order[collection_node_idx]);
 	HIDAPI_FREE(coll_child_order);
 
 	// Free one dimensional arrays
