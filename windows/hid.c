@@ -1485,7 +1485,7 @@ void HID_API_EXPORT HID_API_CALL hid_close(hid_device *dev)
 	free_hid_device(dev);
 }
 
-int HID_API_EXPORT_CALL HID_API_CALL hid_get_manufacturer_string(hid_device *dev, wchar_t *string, size_t maxlen)
+static int hid_internal_get_device_string(hid_device *dev, wchar_t *string, size_t maxlen, const wchar_t *src)
 {
 	if (!string || !maxlen) {
 		register_string_error(dev, L"Zero buffer/length");
@@ -1497,52 +1497,39 @@ int HID_API_EXPORT_CALL HID_API_CALL hid_get_manufacturer_string(hid_device *dev
 		return -1;
 	}
 
-	HIDAPI_WCSNCPY(string, maxlen, dev->device_info->manufacturer_string);
-	string[maxlen - 1] = L'\0';
+	if (!src) {
+		/* A missing individual string is not a device-info error. */
+		string[0] = L'\0';
+		register_string_error(dev, NULL);
+		return 0;
+	}
+
+	size_t srclen = HIDAPI_WCSLEN(src);
+	size_t len = srclen < maxlen - 1 ? srclen : maxlen - 1;
+	HIDAPI_MEMCPY(string, src, len * sizeof(wchar_t));
+	string[len] = L'\0';
 
 	register_string_error(dev, NULL);
 
 	return 0;
+}
+
+int HID_API_EXPORT_CALL HID_API_CALL hid_get_manufacturer_string(hid_device *dev, wchar_t *string, size_t maxlen)
+{
+	return hid_internal_get_device_string(dev, string, maxlen,
+		dev->device_info ? dev->device_info->manufacturer_string : NULL);
 }
 
 int HID_API_EXPORT_CALL HID_API_CALL hid_get_product_string(hid_device *dev, wchar_t *string, size_t maxlen)
 {
-	if (!string || !maxlen) {
-		register_string_error(dev, L"Zero buffer/length");
-		return -1;
-	}
-
-	if (!dev->device_info) {
-		register_string_error(dev, L"NULL device info");
-		return -1;
-	}
-
-	HIDAPI_WCSNCPY(string, maxlen, dev->device_info->product_string);
-	string[maxlen - 1] = L'\0';
-
-	register_string_error(dev, NULL);
-
-	return 0;
+	return hid_internal_get_device_string(dev, string, maxlen,
+		dev->device_info ? dev->device_info->product_string : NULL);
 }
 
 int HID_API_EXPORT_CALL HID_API_CALL hid_get_serial_number_string(hid_device *dev, wchar_t *string, size_t maxlen)
 {
-	if (!string || !maxlen) {
-		register_string_error(dev, L"Zero buffer/length");
-		return -1;
-	}
-
-	if (!dev->device_info) {
-		register_string_error(dev, L"NULL device info");
-		return -1;
-	}
-
-	HIDAPI_WCSNCPY(string, maxlen, dev->device_info->serial_number);
-	string[maxlen - 1] = L'\0';
-
-	register_string_error(dev, NULL);
-
-	return 0;
+	return hid_internal_get_device_string(dev, string, maxlen,
+		dev->device_info ? dev->device_info->serial_number : NULL);
 }
 
 HID_API_EXPORT struct hid_device_info * HID_API_CALL hid_get_device_info(hid_device *dev)
