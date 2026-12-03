@@ -424,6 +424,9 @@ static void* hid_internal_get_devnode_property(DEVINST dev_node, const DEVPROPKE
 		return NULL;
 
 	property_value = (PBYTE)HIDAPI_CALLOC(len, sizeof(BYTE));
+	if (property_value == NULL) {
+		return NULL;
+	}
 	cr = CM_Get_DevNode_PropertyW(dev_node, property_key, &property_type, property_value, &len, 0);
 	if (cr != CR_SUCCESS) {
 		HIDAPI_FREE(property_value);
@@ -445,6 +448,9 @@ static void* hid_internal_get_device_interface_property(const wchar_t* interface
 		return NULL;
 
 	property_value = (PBYTE)HIDAPI_CALLOC(len, sizeof(BYTE));
+	if (property_value == NULL) {
+		return NULL;
+	}
 	cr = CM_Get_Device_Interface_PropertyW(interface_path, property_key, &property_type, property_value, &len, 0);
 	if (cr != CR_SUCCESS) {
 		HIDAPI_FREE(property_value);
@@ -524,7 +530,7 @@ static void hid_internal_get_usb_info(struct hid_device_info* dev, DEVINST dev_n
 	}
 
 	/* Try to get USB device manufacturer string if not provided by HidD_GetManufacturerString. */
-	if (HIDAPI_WCSLEN(dev->manufacturer_string) == 0) {
+	if (dev->manufacturer_string == NULL || HIDAPI_WCSLEN(dev->manufacturer_string) == 0) {
 		wchar_t* manufacturer_string = (wchar_t *)hid_internal_get_devnode_property(dev_node, &DEVPKEY_Device_Manufacturer, DEVPROP_TYPE_STRING);
 		if (manufacturer_string) {
 			HIDAPI_FREE(dev->manufacturer_string);
@@ -533,7 +539,7 @@ static void hid_internal_get_usb_info(struct hid_device_info* dev, DEVINST dev_n
 	}
 
 	/* Try to get USB device serial number if not provided by HidD_GetSerialNumberString. */
-	if (HIDAPI_WCSLEN(dev->serial_number) == 0) {
+	if (dev->serial_number == NULL || HIDAPI_WCSLEN(dev->serial_number) == 0) {
 		DEVINST usb_dev_node = dev_node;
 		if (dev->interface_number != -1) {
 			/* Get devnode parent to reach out composite parent USB device.
@@ -582,7 +588,7 @@ end:
 */
 static void hid_internal_get_ble_info(struct hid_device_info* dev, DEVINST dev_node)
 {
-	if (HIDAPI_WCSLEN(dev->manufacturer_string) == 0) {
+	if (dev->manufacturer_string == NULL || HIDAPI_WCSLEN(dev->manufacturer_string) == 0) {
 		/* Manufacturer Name String (UUID: 0x2A29) */
 		wchar_t* manufacturer_string = (wchar_t *)hid_internal_get_devnode_property(dev_node, (const DEVPROPKEY*)&PKEY_DeviceInterface_Bluetooth_Manufacturer, DEVPROP_TYPE_STRING);
 		if (manufacturer_string) {
@@ -591,7 +597,7 @@ static void hid_internal_get_ble_info(struct hid_device_info* dev, DEVINST dev_n
 		}
 	}
 
-	if (HIDAPI_WCSLEN(dev->serial_number) == 0) {
+	if (dev->serial_number == NULL || HIDAPI_WCSLEN(dev->serial_number) == 0) {
 		/* Serial Number String (UUID: 0x2A25) */
 		wchar_t* serial_number = (wchar_t *)hid_internal_get_devnode_property(dev_node, (const DEVPROPKEY*)&PKEY_DeviceInterface_Bluetooth_DeviceAddress, DEVPROP_TYPE_STRING);
 		if (serial_number) {
@@ -600,7 +606,7 @@ static void hid_internal_get_ble_info(struct hid_device_info* dev, DEVINST dev_n
 		}
 	}
 
-	if (HIDAPI_WCSLEN(dev->product_string) == 0) {
+	if (dev->product_string == NULL || HIDAPI_WCSLEN(dev->product_string) == 0) {
 		/* Model Number String (UUID: 0x2A24) */
 		wchar_t* product_string = (wchar_t *)hid_internal_get_devnode_property(dev_node, (const DEVPROPKEY*)&PKEY_DeviceInterface_Bluetooth_ModelNumber, DEVPROP_TYPE_STRING);
 		if (!product_string) {
@@ -759,6 +765,10 @@ static struct hid_device_info *hid_internal_get_device_info(const wchar_t *path,
 	/* Fill out the record */
 	dev->next = NULL;
 	dev->path = hid_internal_UTF16toUTF8(path);
+	if (dev->path == NULL) {
+		HIDAPI_FREE(dev);
+		return NULL;
+	}
 	dev->interface_number = -1;
 
 	attrib.Size = sizeof(HIDD_ATTRIBUTES);
@@ -1060,6 +1070,12 @@ HID_API_EXPORT hid_device * HID_API_CALL hid_open_path(const char *path)
 	dev->input_report_length = caps.InputReportByteLength;
 	dev->feature_report_length = caps.FeatureReportByteLength;
 	dev->read_buf = (char*) HIDAPI_MALLOC(dev->input_report_length);
+	if (dev->read_buf == NULL) {
+		register_global_error(L"read buffer allocation error");
+		free_hid_device(dev);
+		dev = NULL;
+		goto end_of_function;
+	}
 	dev->device_info = hid_internal_get_device_info(interface_path, dev->device_handle);
 
 end_of_function:
