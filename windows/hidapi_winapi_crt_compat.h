@@ -50,7 +50,6 @@ static inline void hid_internal_towupper(wchar_t *string)
 #else
 #define HIDAPI_WCSDUP(s) _wcsdup((s))
 #endif
-#define HIDAPI_STRDUP(s) _strdup((s))
 
 #else /* HIDAPI_NO_CRT */
 
@@ -135,22 +134,13 @@ static inline int hid_internal_memcmp(const void *lhs, const void *rhs, size_t b
 	return 0;
 }
 
-static inline void *hid_internal_dup(const void *src, size_t bytes)
+static inline wchar_t *hid_internal_wcsdup(const wchar_t *src)
 {
-	void *dest = hid_internal_malloc(bytes);
+	size_t bytes = ((size_t)lstrlenW(src) + 1) * sizeof(wchar_t);
+	wchar_t *dest = (wchar_t *)hid_internal_malloc(bytes);
 	if (dest)
 		hid_internal_memcpy(dest, src, bytes);
 	return dest;
-}
-
-static inline char *hid_internal_strdup(const char *src)
-{
-	return (char *)hid_internal_dup(src, (size_t)lstrlenA(src) + 1);
-}
-
-static inline wchar_t *hid_internal_wcsdup(const wchar_t *src)
-{
-	return (wchar_t *)hid_internal_dup(src, ((size_t)lstrlenW(src) + 1) * sizeof(wchar_t));
 }
 
 static inline int hid_internal_wcscmp(const wchar_t *lhs, const wchar_t *rhs)
@@ -193,7 +183,6 @@ static inline long hid_internal_wcstol_hex(const wchar_t *string, wchar_t **endp
 #define HIDAPI_WCSSTR(haystack, needle) StrStrW((haystack), (needle))
 #define HIDAPI_WCSTOL_HEX(s, end) hid_internal_wcstol_hex((s), (end))
 #define HIDAPI_WCSDUP(s) hid_internal_wcsdup((s))
-#define HIDAPI_STRDUP(s) hid_internal_strdup((s))
 
 
 #endif /* HIDAPI_NO_CRT */
