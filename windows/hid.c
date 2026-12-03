@@ -1505,7 +1505,7 @@ static int hid_internal_get_device_string(hid_device *dev, wchar_t *string, size
 	}
 
 	size_t srclen = HIDAPI_WCSLEN(src);
-	size_t len = srclen < maxlen - 1 ? srclen : maxlen - 1;
+	size_t len = MIN(srclen, maxlen - 1);
 	HIDAPI_MEMCPY(string, src, len * sizeof(wchar_t));
 	string[len] = L'\0';
 
