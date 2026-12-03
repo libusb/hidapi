@@ -45,12 +45,7 @@ static inline void hid_internal_towupper(wchar_t *string)
 #define HIDAPI_WCSCMP(lhs, rhs) wcscmp((lhs), (rhs))
 #define HIDAPI_WCSSTR(haystack, needle) wcsstr((haystack), (needle))
 #define HIDAPI_WCSTOL_HEX(s, end) wcstol((s), (end), 16)
-#ifdef __CYGWIN__
-#define HIDAPI_WCSDUP(s) wcsdup((s))
-#else
-#define HIDAPI_WCSDUP(s) _wcsdup((s))
-#endif
-#define HIDAPI_STRDUP(s) _strdup((s))
+
 
 #else /* HIDAPI_NO_CRT */
 
@@ -108,7 +103,7 @@ static inline void *hid_internal_memcpy(void *dest, const void *src, size_t byte
 
 static inline void *hid_internal_memset(void *dest, int value, size_t bytes)
 {
-/* clang-cl lowers __stosb to external memset, which no-CRT builds cannot use.
+/* clang lowers __stosb to external memset, which no-CRT builds cannot use.
  * See also: https://github.com/llvm/llvm-project/issues/33522 */
 #if defined(HIDAPI_WINAPI_HAVE_X86_MEM_INTRIN) && !defined(__clang__)
 	__stosb((unsigned char *)dest, (unsigned char)value, bytes);
@@ -133,24 +128,6 @@ static inline int hid_internal_memcmp(const void *lhs, const void *rhs, size_t b
 		++b;
 	}
 	return 0;
-}
-
-static inline void *hid_internal_dup(const void *src, size_t bytes)
-{
-	void *dest = hid_internal_malloc(bytes);
-	if (dest)
-		hid_internal_memcpy(dest, src, bytes);
-	return dest;
-}
-
-static inline char *hid_internal_strdup(const char *src)
-{
-	return (char *)hid_internal_dup(src, (size_t)lstrlenA(src) + 1);
-}
-
-static inline wchar_t *hid_internal_wcsdup(const wchar_t *src)
-{
-	return (wchar_t *)hid_internal_dup(src, ((size_t)lstrlenW(src) + 1) * sizeof(wchar_t));
 }
 
 static inline int hid_internal_wcscmp(const wchar_t *lhs, const wchar_t *rhs)
@@ -192,8 +169,6 @@ static inline long hid_internal_wcstol_hex(const wchar_t *string, wchar_t **endp
 #define HIDAPI_WCSCMP(lhs, rhs) hid_internal_wcscmp((lhs), (rhs))
 #define HIDAPI_WCSSTR(haystack, needle) StrStrW((haystack), (needle))
 #define HIDAPI_WCSTOL_HEX(s, end) hid_internal_wcstol_hex((s), (end))
-#define HIDAPI_WCSDUP(s) hid_internal_wcsdup((s))
-#define HIDAPI_STRDUP(s) hid_internal_strdup((s))
 
 
 #endif /* HIDAPI_NO_CRT */
