@@ -315,6 +315,15 @@ static void register_winapi_error_to_buffer(wchar_t **error_buffer, const WCHAR 
 	}
 }
 
+static wchar_t *hid_internal_wcsdup(const wchar_t *src)
+{
+	size_t bytes = ((size_t)HIDAPI_WCSLEN(src) + 1) * sizeof(wchar_t);
+	wchar_t *dest = (wchar_t *)HIDAPI_MALLOC(bytes);
+	if (dest)
+		HIDAPI_MEMCPY(dest, src, bytes);
+	return dest;
+}
+
 #if defined(__GNUC__)
 # pragma GCC diagnostic push
 # pragma GCC diagnostic ignored "-Warray-bounds"
@@ -330,7 +339,7 @@ static void register_string_error_to_buffer(wchar_t **error_buffer, const WCHAR 
 	*error_buffer = NULL;
 
 	if (string_error) {
-		*error_buffer = HIDAPI_WCSDUP(string_error);
+		*error_buffer = hid_internal_wcsdup(string_error);
 	}
 }
 
@@ -567,7 +576,7 @@ static void hid_internal_get_usb_info(struct hid_device_info* dev, DEVINST dev_n
 
 			if (*ptr == L'\\') {
 				HIDAPI_FREE(dev->serial_number);
-				dev->serial_number = HIDAPI_WCSDUP(ptr + 1);
+				dev->serial_number = hid_internal_wcsdup(ptr + 1);
 				break;
 			}
 		}
@@ -802,17 +811,17 @@ static struct hid_device_info *hid_internal_get_device_info(const wchar_t *path,
 	/* Serial Number */
 	string[0] = L'\0';
 	HidD_GetSerialNumberString(handle, string, size);
-	dev->serial_number = HIDAPI_WCSDUP(string);
+	dev->serial_number = hid_internal_wcsdup(string);
 
 	/* Manufacturer String */
 	string[0] = L'\0';
 	HidD_GetManufacturerString(handle, string, size);
-	dev->manufacturer_string = HIDAPI_WCSDUP(string);
+	dev->manufacturer_string = hid_internal_wcsdup(string);
 
 	/* Product String */
 	string[0] = L'\0';
 	HidD_GetProductString(handle, string, size);
-	dev->product_string = HIDAPI_WCSDUP(string);
+	dev->product_string = hid_internal_wcsdup(string);
 
 	/* now, the portion that depends on string descriptors */
 	switch (dev->bus_type) {
